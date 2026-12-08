@@ -309,6 +309,7 @@ function buildCurve() {
   });
   for (let k = 0; k < 7; k++) { labels.push({ text: "≥" + (k + 1), pos: V(X(k + 1), -2.05, 0), cls: "axis" }); for (let q = 0; q < 30; q++, i++) put(P, K, Z, i, V(X(k + 1), rnd(-1.75, 1.95), 0), mul(C.dim, 2.2), 0.4); }
   for (let q = 0; q < 160; q++, i++) put(P, K, Z, i, V(X(2) + rnd(-0.04, 0.04), rnd(-1.75, 2.0), rnd(-0.3, 0.3)), mul(C.lime, 0.5), 0.7);
+  labels.push({ text: "全量 F1 " + DATA.vote.F1[1].toFixed(3), pos: V(X(2) + 0.2, Y(DATA.vote.F1[1]) + 0.45, 0), cls: "hub" });
   labels.push({ text: "至少被 k 个来源抽到", pos: V(0, -2.45, 0), cls: "axis" });
   stars(P, K, Z, i); return [P, K, Z, labels];
 }
