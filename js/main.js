@@ -3,13 +3,13 @@ import { EffectComposer } from "../vendor/addons/postprocessing/EffectComposer.j
 import { RenderPass } from "../vendor/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "../vendor/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "../vendor/addons/postprocessing/OutputPass.js";
-import { DATA, STEPS, NET, HUD, RELAY, SOURCES } from "./data.js";
+import { DATA, STEPS, NET, HUD, RELAY, SOURCES, TERMS, FLOW, SOP, REVIEW_URL } from "./data.js";
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const REMOTE = qs.get("remote");
 const isRemote = !!REMOTE;
-const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduce = qs.has("still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
 const pad2 = (n) => String(n).padStart(2, "0");
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -43,6 +43,7 @@ function connect() {
     if (Number.isInteger(s) && s >= 0 && s < STEPS.length && s !== step) go(s, true);
     if (Number.isFinite(d.rx)) trx = Math.max(-1.2, Math.min(1.2, d.rx));
     if (Number.isFinite(d.ry) && Math.abs(d.ry - try_) > 1e-4) { try_ = d.ry; lastDrag = performance.now(); }
+    if (typeof d.review === "boolean") setReview(d.review);
   });
 }
 let lastSend = 0;
@@ -50,6 +51,17 @@ function send(force, rot) {
   if (!client || !connected) return;
   const t = performance.now(); if (!force && t - lastSend < 45) return; lastSend = t;
   client.publish(TOPIC, JSON.stringify(rot ? { step, rx: trx, ry: try_ } : { step }), { qos: 0, retain: false });
+}
+function sendReview(open) { if (client && connected) client.publish(TOPIC, JSON.stringify({ step, review: open }), { qos: 0, retain: false }); }
+
+// ================= 审核平台（SOP 那屏可切过去） =================
+let revOpen = false;
+function setReview(open) {
+  revOpen = !!open;
+  if (isRemote) { const b = $("rrev"); if (b) b.textContent = revOpen ? "关闭大屏上的审核平台" : "在大屏打开审核平台"; return; }
+  const box = $("rev"); if (!box) return;
+  if (revOpen) { const f = box.querySelector("iframe"); if (!f.src) f.src = REVIEW_URL; box.hidden = false; requestAnimationFrame(() => box.classList.add("on")); }
+  else { box.classList.remove("on"); setTimeout(() => { if (!revOpen) box.hidden = true; }, 400); }
 }
 
 // ================= 文案 / 翻页 =================
@@ -63,6 +75,7 @@ function go(s, fromNet) {
     $("rtitle").textContent = S.title.replace(/\n/g, " ");
     $("rnotes").textContent = S.notes;
     $("prev").disabled = step === 0; $("next").disabled = step === STEPS.length - 1;
+    $("rrev").hidden = !S.review; if (!S.review) setReview(false);
     if (!fromNet) send(true);
     return;
   }
@@ -72,8 +85,18 @@ function go(s, fromNet) {
     const nm = $("num"); nm.hidden = !(S.num || S.numText);
     if (S.num) countUp(nm, S.num); else if (S.numText) nm.textContent = S.numText;
     $("pts").innerHTML = (S.pts || []).map((p) => `<li>${esc(p).replace(/【([^】]*)】/g, '<mark>【$1】</mark>')}</li>`).join("");
+    const cd = $("card"); cd.hidden = !S.card;
+    if (S.card) cd.innerHTML = S.card.map(([k, t, c]) => `<div class="row ${c}"><b>${esc(k)}</b><span>${esc(t)}</span></div>`).join("");
+    $("revBtn").hidden = !S.review;
     st.classList.remove("out");
   }, 420);
+  const sh = $("shot");
+  if (S.shot) {
+    const img = sh.querySelector("img"); sh.querySelector("figcaption").textContent = S.shot.cap;
+    if (img.getAttribute("src") !== S.shot.src) { sh.classList.remove("ok"); img.onload = () => sh.classList.add("ok"); img.onerror = () => sh.classList.remove("ok"); img.src = S.shot.src; }
+    sh.hidden = false; requestAnimationFrame(() => sh.classList.add("on"));
+  } else { sh.classList.remove("on"); setTimeout(() => { if (!STEPS[step].shot) sh.hidden = true; }, 500); }
+  if (revOpen && !S.review) setReview(false);
   if (step > 0) hideQR();
   if (scene) morph(S.shape);
 }
@@ -97,6 +120,7 @@ if (isRemote) {
   $("prev").onclick = () => go(step - 1);
   $("next").onclick = () => go(step + 1);
   bindDrag($("pad"));
+  $("rrev").onclick = () => { setReview(!revOpen); sendReview(revOpen); };
   let sx = null;
   $("rnotes").addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; }, { passive: true });
   $("rnotes").addEventListener("touchend", (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 60) go(step + (dx < 0 ? 1 : -1)); sx = null; });
@@ -115,12 +139,13 @@ function showQR() {
 function hideQR() { const b = $("qr"); if (b) b.hidden = true; }
 
 // ================= 3D =================
-let scene, camera, renderer, composer, world, hero, field, flies, awns, scanRing, orbit, sat, grid, sky, drone, streams;
+let scene, camera, renderer, composer, world, hero, field, flies, awns, scanRing, orbit, sat, grid, sky, drone, streams, scanLine, scanTrail, streamSets = {};
 let geo, cur, ccur, scur, tgt, ctgt, stgt, labelSet = [], labelEls = [], shapeNow = 0;
 const N = 3200;
+// B 萤火：荧光黄绿 #c8e65a 为主光，青绿 #3fb28f 辅助，深青 #1f5a4a 打底，琥珀 #d0a35a 只作警示
 const C = {
-  lime: [0.78, 0.9, 0.35], teal: [0.25, 0.7, 0.56], gold: [0.89, 0.69, 0.29], wheat: [0.95, 0.83, 0.54],
-  amber: [0.85, 0.56, 0.23], dim: [0.12, 0.17, 0.14], leaf: [0.24, 0.46, 0.3], ink: [0.9, 0.88, 0.8],
+  lime: [0.784, 0.902, 0.353], teal: [0.247, 0.698, 0.561], gold: [0.55, 0.8, 0.42], wheat: [0.86, 0.94, 0.62],
+  amber: [0.816, 0.639, 0.353], dim: [0.1, 0.17, 0.14], leaf: [0.12, 0.35, 0.29], ink: [0.9, 0.94, 0.91], deep: [0.122, 0.353, 0.29],
 };
 const rnd = (a, b) => a + Math.random() * (b - a);
 const mix = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t);
@@ -133,7 +158,7 @@ function stars(P, K, Z, from) {
   for (let i = from; i < N; i++) {
     const r = rnd(10, 16), th = rnd(0, 6.283), ph = Math.acos(rnd(-1, 1));
     P.set([r * Math.sin(ph) * Math.cos(th), Math.abs(r * Math.cos(ph)) * 0.55 + 0.5, r * Math.sin(ph) * Math.sin(th) - 3], i * 3);
-    K.set(mix(C.dim, C.wheat, Math.random() * 0.25).map((v) => v * rnd(0.6, 1.3)), i * 3); Z[i] = rnd(0.3, 0.7);
+    K.set(mix(C.dim, C.teal, Math.random() * 0.3).map((v) => v * rnd(0.6, 1.3)), i * 3); Z[i] = rnd(0.3, 0.7);
   }
 }
 function put(P, K, Z, i, p, c, z) { P.set([p.x, p.y, p.z], i * 3); K.set(c, i * 3); Z[i] = z; }
@@ -254,6 +279,8 @@ function buildConverge() {
     const y = 1 - 2 * (k + 0.5) / DATA.pool, r = Math.sqrt(1 - y * y), th = k * 2.39996, R = rnd(0.9, 1.5);
     put(P, K, Z, i, V(poolC.x + Math.cos(th) * r * R, poolC.y + y * R, poolC.z + Math.sin(th) * r * R), Math.random() < 0.6 ? C.lime : C.wheat, rnd(1.0, 1.5));
   }
+  TERMS.slice(0, 6).forEach(([zh], j) => { const a = -1.1 + j * 0.45; labels.push({ text: zh, pos: V(Math.cos(a) * 1.7 + 0.2, poolC.y + 1.0 - j * 0.42, Math.sin(a) * 1.7), cls: "term", left: true }); });
+  labels.push({ text: "465个候选（只看中文）", pos: V(0, -2.35, 0), cls: "axis" });
   stars(P, K, Z, i); return [P, K, Z, labels];
 }
 
@@ -277,20 +304,26 @@ function buildNet() {
   stars(P, K, Z, i); return [P, K, Z, labels];
 }
 
-// ---- 6 七根光柱：宽松 F1 ----
+// ---- 6 宽松 F1 柱状图：一排七根，带刻度线，数值写在柱顶 ----
 function buildPillars() {
   const [P, K, Z] = blank(); let i = 0; const labels = [];
-  const L = DATA.f1Loose, base = -2.0, best = Math.max(...L.map((d) => d.v));
-  L.forEach((d, j) => {
-    const a = j / L.length * 6.283 + 0.25, R = 2.6, cx = Math.cos(a) * R, cz = Math.sin(a) * R, H = d.v * 4.6;
-    const col = d.v === best ? C.lime : d.kind === "llm" ? C.teal : C.gold;
-    for (let k = 0; k < 200; k++, i++) {
-      const top = k >= 168, y = top ? base + H + rnd(-0.03, 0.03) : base + Math.pow(Math.random(), 0.8) * H;
-      put(P, K, Z, i, V(cx + rnd(-0.16, 0.16), y, cz + rnd(-0.16, 0.16)), top ? col.map((v) => Math.min(1, v * 1.25)) : mul(col, 0.45 + 0.5 * (y - base) / H), top ? 1.5 : 0.85);
-    }
-    labels.push({ text: d.name + "  " + d.v.toFixed(3), pos: V(cx, base + H + 0.4, cz), cls: d.v === best ? "hub" : d.kind === "llm" ? "tech" : "agri" });
+  const L = DATA.f1Loose, base = -1.9, Y = (v) => base + (v - 0.5) * 8.2, best = Math.max(...L.map((d) => d.v));
+  const X = (j) => (j - 3) * 0.92;
+  [0.5, 0.6, 0.7, 0.8, 0.9].forEach((g) => {
+    for (let k = 0; k < 90; k++, i++) put(P, K, Z, i, V(-3.35 + k / 89 * 6.7, Y(g), -0.3), mul(g === 0.9 ? C.lime : C.teal, g === 0.9 ? 0.35 : 0.22), g === 0.5 ? 0.6 : 0.42);
+    labels.push({ text: g.toFixed(1), pos: V(3.55, Y(g) + 0.12, -0.3), cls: "axis", left: true });
   });
-  for (let k = 0; k < 500; k++, i++) { const a = rnd(0, 6.283), R = rnd(0.5, 3.6); put(P, K, Z, i, V(Math.cos(a) * R, base - 0.02, Math.sin(a) * R), mul(mix(C.dim, C.gold, Math.random() * 0.4), 1), 0.45); }
+  L.forEach((d, j) => {
+    const x = X(j), H = Y(d.v) - base, col = d.v === best ? C.lime : d.kind === "llm" ? C.teal : C.amber;
+    for (let k = 0; k < 330; k++, i++) {
+      const top = k >= 280, y = top ? base + H + rnd(-0.02, 0.02) : base + Math.random() * H;
+      const edge = Math.random() < 0.35, px = edge ? (Math.random() < 0.5 ? -0.24 : 0.24) : rnd(-0.24, 0.24);
+      put(P, K, Z, i, V(x + px, y, rnd(-0.12, 0.12)), top ? col.map((v) => Math.min(1, v * 1.2)) : mul(col, (edge ? 0.85 : 0.55) + 0.25 * (y - base) / H), top ? 1.4 : edge ? 0.95 : 0.8);
+    }
+    labels.push({ text: d.v.toFixed(3), pos: V(x, base + H + 0.2, 0), cls: d.v === best ? "hub" : "val" });
+    labels.push({ text: d.name, pos: V(x, base - 0.18, 0), cls: "name", under: true });
+  });
+  labels.push({ text: "宽松F1 · 250条标准答案", pos: V(0, Y(0.9) + 1.05, -0.3), cls: "axis" });
   stars(P, K, Z, i); return [P, K, Z, labels];
 }
 
@@ -309,7 +342,8 @@ function buildCurve() {
   });
   for (let k = 0; k < 7; k++) { labels.push({ text: "≥" + (k + 1), pos: V(X(k + 1), -2.05, 0), cls: "axis" }); for (let q = 0; q < 30; q++, i++) put(P, K, Z, i, V(X(k + 1), rnd(-1.75, 1.95), 0), mul(C.dim, 2.2), 0.4); }
   for (let q = 0; q < 160; q++, i++) put(P, K, Z, i, V(X(2) + rnd(-0.04, 0.04), rnd(-1.75, 2.0), rnd(-0.3, 0.3)), mul(C.lime, 0.5), 0.7);
-  labels.push({ text: "全量 F1 " + DATA.vote.F1[1].toFixed(3), pos: V(X(2) + 0.2, Y(DATA.vote.F1[1]) + 0.45, 0), cls: "hub" });
+  [0, 0.5, 1].forEach((g) => { labels.push({ text: g.toFixed(1), pos: V(X(0.35), Y(g) + 0.1, 0), cls: "axis" }); for (let q = 0; q < 80; q++, i++) put(P, K, Z, i, V(X(0.6) + q / 79 * (X(7.4) - X(0.6)), Y(g), -0.1), mul(C.teal, 0.22), 0.4); });
+  labels.push({ text: "全部数据 F1 " + DATA.vote.F1[1].toFixed(3), pos: V(X(2) + 0.2, Y(DATA.vote.F1[1]) + 0.45, 0), cls: "hub" });
   labels.push({ text: "至少被 k 个来源抽到", pos: V(0, -2.45, 0), cls: "axis" });
   stars(P, K, Z, i); return [P, K, Z, labels];
 }
@@ -325,6 +359,73 @@ function buildTiers() {
   });
   for (let k = 0; k < 260; k++, i++) put(P, K, Z, i, V(rnd(-0.02, 0.02), rnd(-0.9, 2.4), rnd(-0.02, 0.02)), mul(C.lime, 0.5), 0.6);
   labels.push({ text: "术语库", pos: V(0, 2.65, 0), cls: "big" });
+  const bi = [TERMS[0], TERMS[1], TERMS[5], TERMS[6], TERMS[7]];
+  const bp = [V(-1.7, 0.95, 2), V(0, 0.95, 2), V(1.7, 0.95, 2), V(-0.85, -0.25, 2.2), V(0.95, -0.25, 2.2)];
+  bi.forEach(([zh, en], j) => labels.push({ text: zh, en, pos: bp[j], cls: "term bi" }));
+  stars(P, K, Z, i); return [P, K, Z, labels];
+}
+
+
+// ---- 9 我们的思路：规范 → 选工具 → 人工把关 → 术语库 ----
+const flowPos = FLOW.map((_, j) => V(-2.0 + j * 1.6, 0.15 + Math.sin(j / 3 * Math.PI) * 0.55, 0));
+function buildFlow() {
+  const [P, K, Z] = blank(); let i = 0; const labels = [];
+  flowPos.forEach((p, j) => {
+    const col = j === 3 ? C.lime : j === 2 ? C.amber : C.teal;
+    for (let k = 0; k < 360; k++, i++) { const y = 1 - 2 * (k + 0.5) / 360, r = Math.sqrt(1 - y * y), th = k * 2.39996, R = 0.5 * (k % 5 ? 1 : 0.55); put(P, K, Z, i, V(p.x + Math.cos(th) * r * R, p.y + y * R, p.z + Math.sin(th) * r * R), mul(col, k % 5 ? 0.75 : 1.1), k % 5 ? 0.75 : 1.3); }
+    for (let k = 0; k < 80; k++, i++) { const a = k / 80 * 6.283; put(P, K, Z, i, V(p.x + Math.cos(a) * 0.72, p.y + Math.sin(a) * 0.72, p.z), mul(col, 0.45), 0.55); }
+    labels.push({ text: FLOW[j][0], pos: p.clone().add(V(0, 0.95, 0)), cls: j === 3 ? "hub" : "agri" });
+    labels.push({ text: FLOW[j][1], pos: p.clone().add(V(0, -0.82, 0)), cls: "axis", under: true });
+  });
+  for (let j = 0; j < 3; j++) for (let k = 0; k < 110; k++, i++) put(P, K, Z, i, flowPos[j].clone().lerp(flowPos[j + 1], 0.2 + 0.6 * k / 109), mul(C.teal, 0.35), 0.45);
+  stars(P, K, Z, i); return [P, K, Z, labels];
+}
+
+// ---- 10 同一模型问三次：三个圆的重合（163 / 189 / 142） ----
+function buildRuns() {
+  const [P, K, Z] = blank(); let i = 0; const labels = [];
+  const R = DATA.runs.map((n) => 1.45 * Math.sqrt(n / 189));
+  const ctr = [V(-0.62, 0.55, 0), V(0.62, 0.55, 0), V(0, -0.5, 0)];
+  const inside = (p, j) => Math.hypot(p.x - ctr[j].x, p.y - ctr[j].y) < R[j];
+  DATA.runs.forEach((n, j) => {
+    const cnt = n * 5;
+    for (let k = 0; k < cnt && i < N - 900; k++, i++) {
+      const a = rnd(0, 6.283), r = R[j] * Math.sqrt(Math.random()), p = V(ctr[j].x + Math.cos(a) * r, ctr[j].y + Math.sin(a) * r, rnd(-0.12, 0.12) + (j - 1) * 0.06);
+      const m = [0, 1, 2].filter((q) => inside(p, q)).length;
+      put(P, K, Z, i, p, m === 3 ? C.lime : m === 2 ? mul(C.teal, 0.85) : mul(C.deep, 1.5), m === 3 ? 1.0 : m === 2 ? 0.75 : 0.6);
+    }
+    for (let k = 0; k < 140; k++, i++) { const a = k / 140 * 6.283; put(P, K, Z, i, V(ctr[j].x + Math.cos(a) * R[j], ctr[j].y + Math.sin(a) * R[j], 0), mul(C.teal, 0.9), 0.8); }
+    const dir = ctr[j].clone().normalize();
+    labels.push({ text: `第${j + 1}次 ${n}条`, pos: ctr[j].clone().add(dir.multiplyScalar(R[j] + 0.35)).add(V(0, j === 2 ? -0.25 : 0.2, 0)), cls: "agri", under: j === 2 });
+  });
+  labels.push({ text: "重合度 " + DATA.jaccard.toFixed(2), pos: V(0, 0.35, 0.3), cls: "hub" });
+  labels.push({ text: "Deepseek V4pro High · 同一提示词问三次", pos: V(0, 2.75, 0), cls: "axis" });
+  stars(P, K, Z, i); return [P, K, Z, labels];
+}
+
+// ---- 11 六步 SOP：一条流水线，人工评审一步用琥珀色 ----
+const sopPos = SOP.map((_, j) => V(-2.6 + j * 1.0, -1.25 + j * 0.5, Math.sin(j * 1.3) * 0.2));
+function buildSop() {
+  const [P, K, Z] = blank(); let i = 0; const labels = [];
+  sopPos.forEach((p, j) => {
+    const col = j === 3 ? C.amber : j === 5 ? C.lime : C.teal;
+    for (let k = 0; k < 240; k++, i++) { const a = rnd(0, 6.283), r = Math.pow(Math.random(), 0.5) * 0.3; put(P, K, Z, i, V(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, p.z + rnd(-0.08, 0.08)), mul(col, rnd(0.6, 1.0)), 0.85); }
+    for (let k = 0; k < 6; k++) { const a0 = k / 6 * 6.283 + 0.52, a1 = (k + 1) / 6 * 6.283 + 0.52; for (let q = 0; q < 18; q++, i++) { const t = q / 18, a = a0 + (a1 - a0) * t; put(P, K, Z, i, V(p.x + Math.cos(a) * 0.46, p.y + Math.sin(a) * 0.46, p.z), mul(col, 0.8), 0.7); } }
+    labels.push({ text: SOP[j], pos: p.clone().add(V(0, j % 2 ? -0.62 : 0.68, 0)), cls: j === 3 ? "warn" : j === 5 ? "hub" : "agri", under: j % 2 === 1 });
+  });
+  for (let k = 0; k < 520; k++, i++) { const t = k / 519, seg = Math.min(4, Math.floor(t * 5)), u = t * 5 - seg; put(P, K, Z, i, sopPos[seg].clone().lerp(sopPos[seg + 1], u), mul(C.teal, 0.3), 0.4); }
+  stars(P, K, Z, i); return [P, K, Z, labels];
+}
+
+// ---- 12 持续维护：新文本 / 新模型 / 新情况 → 术语库循环 ----
+const cycR = 1.9, cycIn = [["新文本 → 按SOP执行", 0.5], ["新模型 → 250条重测", 2.6], ["新情况 → 补规范", 4.7]];
+function buildCycle() {
+  const [P, K, Z] = blank(); let i = 0; const labels = [];
+  for (let k = 0; k < 900; k++, i++) { const a = k / 900 * 6.283, w = rnd(-0.08, 0.08); put(P, K, Z, i, V(Math.cos(a) * (cycR + w), rnd(-0.05, 0.05), Math.sin(a) * (cycR + w)), mul(mix(C.teal, C.lime, (Math.sin(a * 3) + 1) / 2), 0.8), 0.8); }
+  for (let d = 0; d < 4; d++) for (let k = 0; k < 170; k++, i++) { const a = rnd(0, 6.283), r = Math.sqrt(Math.random()) * 0.8; put(P, K, Z, i, V(Math.cos(a) * r, -0.6 + d * 0.38, Math.sin(a) * r), mul(C.lime, d === 3 ? 0.9 : 0.5), d === 3 ? 0.95 : 0.7); }
+  for (let k = 0; k < 160; k++, i++) { const a = k / 160 * 6.283; for (const y of [-0.6, 0.54]) put(P, K, Z, i, V(Math.cos(a) * 0.8, y, Math.sin(a) * 0.8), C.lime, 0.9); }
+  cycIn.forEach(([name, a]) => { const p = V(Math.cos(a) * 3.0, 0.9, Math.sin(a) * 3.0); for (let k = 0; k < 90; k++, i++) put(P, K, Z, i, p.clone().add(V(rnd(-0.14, 0.14), rnd(-0.14, 0.14), rnd(-0.14, 0.14))), C.wheat, 1.2); labels.push({ text: name, pos: p.clone().add(V(0, 0.4, 0)), cls: "agri" }); });
+  labels.push({ text: "MultiTerm 术语库", pos: V(0, 1.15, 0), cls: "hub" });
   stars(P, K, Z, i); return [P, K, Z, labels];
 }
 
@@ -336,7 +437,8 @@ void main(){ vec3 p = position; p += 0.012*vec3(sin(uTime*1.3+position.y*3.0), c
 const pointFS = `varying vec3 vC; void main(){ float d = length(gl_PointCoord-0.5); if(d>0.5) discard; float a = pow(smoothstep(0.5,0.0,d),1.6); gl_FragColor = vec4(vC*a, a); }`;
 
 const shapes = [];
-const builders = [buildWheat, buildPage, buildDonut, buildQuad, buildConverge, buildNet, buildPillars, buildCurve, buildTiers];
+function buildCalm() { const [P, K, Z] = blank(); stars(P, K, Z, 0); return [P, K, Z, []]; }
+const builders = [buildWheat, buildPage, buildDonut, buildQuad, buildConverge, buildNet, buildPillars, buildCurve, buildTiers, buildFlow, buildRuns, buildSop, buildCycle, buildCalm];
 
 function initGL() {
   renderer = new THREE.WebGLRenderer({ canvas: $("gl"), antialias: true, powerPreference: "high-performance" });
@@ -345,12 +447,12 @@ function initGL() {
   scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x050403, 0.04);
   camera = new THREE.PerspectiveCamera(42, 1, 0.1, 140); camera.position.set(0, 0.6, 9.6); camera.lookAt(0, 0.1, 0);
 
-  // 天空：地平线一道暖金色的光（金色时刻）
+  // 天空：地平线一道很淡的青绿光
   sky = new THREE.Mesh(new THREE.PlaneGeometry(160, 50), new THREE.ShaderMaterial({ depthWrite: false, fog: false, uniforms: { uTime: { value: 0 } },
     vertexShader: `varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
     fragmentShader: `varying vec2 vU; uniform float uTime; void main(){ float h = vU.y; float band = exp(-pow((h-0.30)*7.5,2.0)); float glow = exp(-pow((h-0.30)*2.6,2.0));
       float sun = exp(-pow(length(vec2((vU.x-0.62)*3.2, (h-0.31)*6.0)),2.0)*3.0);
-      vec3 c = vec3(0.85,0.52,0.18)*band*0.07 + vec3(0.55,0.33,0.12)*glow*0.06 + vec3(1.0,0.78,0.42)*sun*0.09*(0.92+0.08*sin(uTime*0.5));
+      vec3 c = vec3(0.25,0.62,0.45)*band*0.06 + vec3(0.12,0.35,0.29)*glow*0.07 + vec3(0.78,0.9,0.35)*sun*0.06*(0.92+0.08*sin(uTime*0.5));
       c *= smoothstep(0.12,0.3,h); gl_FragColor = vec4(c,1.0); }` }));
   sky.position.set(0, 7.5, -42); scene.add(sky);
 
@@ -368,7 +470,7 @@ function initGL() {
     uniforms: { uPR: { value: renderer.getPixelRatio() }, uScan: { value: 0 }, uScanOn: { value: 1 }, uTime: { value: 0 } } });
   hero.add(new THREE.Points(geo, pm));
 
-  awns = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(awnSeg), new THREE.LineBasicMaterial({ color: 0xe9c46a, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
+  awns = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(awnSeg), new THREE.LineBasicMaterial({ color: 0xc8e65a, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
   hero.add(awns);
 
   scanRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 0.985, 96), new THREE.MeshBasicMaterial({ color: 0xc8e65a, transparent: true, opacity: 0.7, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -376,16 +478,16 @@ function initGL() {
 
   orbit = new THREE.Group(); orbit.position.y = 0.6; orbit.rotation.set(1.15, 0, 0.35); world.add(orbit);
   const oc = new THREE.EllipseCurve(0, 0, 3.4, 3.0, 0, 6.283).getPoints(160).map((p) => V(p.x, p.y, 0));
-  const o1 = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(oc), new THREE.LineDashedMaterial({ color: 0xd9b25a, transparent: true, opacity: 0.35, dashSize: 0.12, gapSize: 0.08 }));
+  const o1 = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(oc), new THREE.LineDashedMaterial({ color: 0xc8e65a, transparent: true, opacity: 0.35, dashSize: 0.12, gapSize: 0.08 }));
   o1.computeLineDistances(); orbit.add(o1);
   const oc2 = new THREE.EllipseCurve(0, 0, 4.3, 3.8, 0, 6.283).getPoints(160).map((p) => V(p.x, p.y, 0));
   const o2 = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(oc2), new THREE.LineBasicMaterial({ color: 0x3fb28f, transparent: true, opacity: 0.16 }));
   o2.rotation.z = 0.8; orbit.add(o2);
-  sat = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshBasicMaterial({ color: 0xf2dc8a })); orbit.add(sat);
+  sat = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshBasicMaterial({ color: 0xe6f0a8 })); orbit.add(sat);
 
-  grid = new THREE.GridHelper(80, 80, 0x8a6a2a, 0x2a2416); grid.position.y = GROUND; grid.material.transparent = true; grid.material.opacity = 0.2; world.add(grid);
+  grid = new THREE.GridHelper(80, 80, 0x3fb28f, 0x1f5a4a); grid.position.y = GROUND; grid.material.transparent = true; grid.material.opacity = 0.16; world.add(grid);
 
-  // 麦田（随风摆动，金色麦穗）
+  // 麦田（随风摆动，穗头黄绿）
   const fp = [], fh = [];
   for (let s = 0; s < 520; s++) {
     const a = rnd(0, 6.283), R = rnd(3.8, 26), x = Math.cos(a) * R, z = Math.sin(a) * R - 3, H = rnd(2.2, 3.6), bend = rnd(-0.25, 0.25);
@@ -397,7 +499,7 @@ function initGL() {
   field = new THREE.LineSegments(fg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     uniforms: { uTime: { value: 0 }, uFade: { value: 1 } },
     vertexShader: `attribute float h; uniform float uTime; varying float vH; varying float vD; void main(){ vec3 p = position; float w = h*h; p.x += sin(uTime*1.0 + position.x*0.3 + position.z*0.2)*0.22*w; p.z += cos(uTime*0.7 + position.x*0.2)*0.1*w; vH = h; vec4 mv = modelViewMatrix*vec4(p,1.0); vD = -mv.z; gl_Position = projectionMatrix*mv; }`,
-    fragmentShader: `uniform float uFade; varying float vH; varying float vD; void main(){ vec3 c = mix(vec3(0.16,0.3,0.2), vec3(0.95,0.74,0.36), smoothstep(0.55,1.0,vH)); float f = exp(-vD*0.065) * smoothstep(4.0, 10.0, vD); gl_FragColor = vec4(c*(0.08+0.6*vH*vH)*f*uFade, 1.0); }` }));
+    fragmentShader: `uniform float uFade; varying float vH; varying float vD; void main(){ vec3 c = mix(vec3(0.1,0.3,0.24), vec3(0.78,0.9,0.4), smoothstep(0.55,1.0,vH)); float f = exp(-vD*0.065) * smoothstep(4.0, 10.0, vD); gl_FragColor = vec4(c*(0.08+0.6*vH*vH)*f*uFade, 1.0); }` }));
   world.add(field);
 
   // 萤火 / 数据微粒
@@ -407,32 +509,51 @@ function initGL() {
   flies = new THREE.Points(flg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uTime: { value: 0 }, uPR: { value: renderer.getPixelRatio() } },
     vertexShader: `attribute float sp; uniform float uTime; uniform float uPR; varying float vA; varying float vS; void main(){ vec3 p = position; p.y = mod(position.y + uTime*sp, 9.0) - 3.2; p.x += sin(uTime*sp*2.0 + position.z)*0.3; vec4 mv = modelViewMatrix*vec4(p,1.0); gl_PointSize = uPR*(1.5+sp*4.0)*24.0/max(0.5,-mv.z); vS = sp; vA = (0.4+0.6*sin(uTime*3.0*sp + position.x*5.0)) * smoothstep(-3.2,-2.0,p.y) * smoothstep(5.8,3.0,p.y); gl_Position = projectionMatrix*mv; }`,
-    fragmentShader: `varying float vA; varying float vS; void main(){ float d = length(gl_PointCoord-0.5); if(d>0.5) discard; float a = smoothstep(0.5,0.0,d)*vA; vec3 c = mix(vec3(0.95,0.78,0.42), vec3(0.78,0.9,0.35), step(0.36,vS)); gl_FragColor = vec4(c*a, a); }` }));
+    fragmentShader: `varying float vA; varying float vS; void main(){ float d = length(gl_PointCoord-0.5); if(d>0.5) discard; float a = smoothstep(0.5,0.0,d)*vA; vec3 c = mix(vec3(0.35,0.8,0.62), vec3(0.78,0.9,0.35), step(0.36,vS)); gl_FragColor = vec4(c*a, a); }` }));
   world.add(flies);
 
-  // 无人机：沿航线巡田，向下投扫描光锥
+  // 无人机：写实四旋翼（机身、机臂、桨叶虚影、航灯、云台相机），地面只留一条细的多光谱扫描线和淡淡的扫过痕迹
   drone = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.34), new THREE.MeshBasicMaterial({ color: 0x2a3a30 })); drone.add(body);
+  const dk = (c) => new THREE.MeshBasicMaterial({ color: c });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.07, 0.42), dk(0x1c2622)); drone.add(body);
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.3), dk(0x33433c)); shell.position.y = 0.05; drone.add(shell);
+  const rotors = [];
   [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([a, b]) => {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 0.03), new THREE.MeshBasicMaterial({ color: 0x3a4a40 })); arm.rotation.y = Math.atan2(b, a); drone.add(arm);
-    const rotor = new THREE.Mesh(new THREE.RingGeometry(0.08, 0.1, 24), new THREE.MeshBasicMaterial({ color: 0xc8e65a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
-    rotor.rotation.x = -Math.PI / 2; rotor.position.set(a * 0.25, 0.03, b * 0.25); drone.add(rotor);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.025, 0.035), dk(0x26322d)); arm.position.set(a * 0.17, 0.01, b * 0.17); arm.rotation.y = -Math.atan2(b, a); drone.add(arm);
+    const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.05, 12), dk(0x3a4842)); motor.position.set(a * 0.34, 0.035, b * 0.34); drone.add(motor);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.2, 32), new THREE.MeshBasicMaterial({ color: 0x9fb8aa, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }));
+    disc.rotation.x = -Math.PI / 2; disc.position.set(a * 0.34, 0.065, b * 0.34); drone.add(disc);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.006, 0.025), dk(0x55665e)); blade.position.set(a * 0.34, 0.066, b * 0.34); drone.add(blade); rotors.push(blade);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.12, 0.012), dk(0x26322d)); leg.position.set(a * 0.11, -0.08, b * 0.15); drone.add(leg);
   });
-  const led = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff9a4a })); led.position.set(0, -0.04, 0.17); drone.add(led);
-  const cone = new THREE.Mesh(new THREE.ConeGeometry(1.0, 3.4, 40, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uFade: { value: 1 } },
-    vertexShader: `varying float vY; void main(){ vY = uv.y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-    fragmentShader: `uniform float uFade; varying float vY; void main(){ gl_FragColor = vec4(vec3(0.78,0.9,0.35)*0.16*pow(vY,1.5)*uFade, 1.0); }` }));
-  cone.position.y = -1.72; drone.add(cone);
-  const spot = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 48), new THREE.MeshBasicMaterial({ color: 0xc8e65a, transparent: true, opacity: 0.5, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
-  spot.rotation.x = -Math.PI / 2; spot.position.y = -3.4; drone.add(spot);
-  drone.scale.setScalar(0.9); world.add(drone);
+  const cam = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), dk(0x0f1513)); cam.position.set(0, -0.07, 0.16); drone.add(cam);
+  const lensDot = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), dk(0x3fb28f)); lensDot.position.set(0, -0.08, 0.2); drone.add(lensDot);
+  const navG = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), new THREE.MeshBasicMaterial({ color: 0x6dff9a, transparent: true })); navG.position.set(0.34, 0.0, 0.34);
+  const navR = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff5a4a, transparent: true })); navR.position.set(-0.34, 0.0, 0.34);
+  const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true })); strobe.position.set(0, -0.04, -0.2);
+  drone.add(navG, navR, strobe);
+  drone.userData = { rotors, navG, navR, strobe };
+  drone.scale.setScalar(1.25); world.add(drone);
+  scanLine = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.035), new THREE.MeshBasicMaterial({ color: 0xc8e65a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  scanLine.rotation.x = -Math.PI / 2; world.add(scanLine);
+  scanTrail = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uFade: { value: 1 } },
+    vertexShader: `varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `uniform float uFade; varying vec2 vU; void main(){ float a = pow(vU.y,3.0)*0.018*smoothstep(0.0,0.15,vU.x)*smoothstep(1.0,0.85,vU.x); gl_FragColor = vec4(vec3(0.6,0.85,0.4)*a*uFade, 1.0); }` }));
+  scanTrail.rotation.x = -Math.PI / 2; world.add(scanTrail);
 
   // 数据流：7 个来源 → 候选池（第 5 屏）
   const SN = 7 * 90, spos = new Float32Array(SN * 3), sseed = new Float32Array(SN);
   for (let k = 0; k < SN; k++) sseed[k] = Math.random();
   const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.BufferAttribute(spos, 3));
   streams = new THREE.Points(sg, new THREE.PointsMaterial({ size: 0.07, color: 0xd9ef8f, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-  streams.userData = { seed: sseed, curves: srcPos.map((p) => new THREE.QuadraticBezierCurve3(p, V(p.x * 0.3, p.y + 0.6, p.z * 0.3), poolC.clone())) };
+  streamSets = {
+    4: srcPos.map((p) => new THREE.QuadraticBezierCurve3(p, V(p.x * 0.3, p.y + 0.6, p.z * 0.3), poolC.clone())),
+    9: [0, 1, 2].map((j) => new THREE.QuadraticBezierCurve3(flowPos[j].clone().add(V(0.5, 0, 0)), flowPos[j].clone().lerp(flowPos[j + 1], 0.5).add(V(0, 0.35, 0)), flowPos[j + 1].clone().add(V(-0.5, 0, 0)))),
+    11: [new THREE.CatmullRomCurve3(sopPos.map((p) => p.clone()))],
+    12: [new THREE.EllipseCurve(0, 0, cycR, cycR, 0, 6.283)].map((e) => new THREE.CatmullRomCurve3(e.getPoints(64).map((p) => V(p.x, 0, p.y)), true))
+      .concat(cycIn.map(([, a]) => new THREE.QuadraticBezierCurve3(V(Math.cos(a) * 3.0, 0.9, Math.sin(a) * 3.0), V(Math.cos(a) * 2.5, 0.6, Math.sin(a) * 2.5), V(Math.cos(a + 0.5) * cycR, 0, Math.sin(a + 0.5) * cycR)))),
+  };
+  streams.userData = { seed: sseed, curves: streamSets[4] };
   hero.add(streams);
 
   composer = new EffectComposer(renderer);
@@ -456,7 +577,8 @@ function initGL() {
 
 function morph(s) {
   shapeNow = s; [tgt, ctgt, stgt, labelSet] = shapes[s];
-  labelEls.forEach((d, j) => { const L = labelSet[j]; d.style.opacity = L ? 1 : 0; if (L) { d.textContent = L.text; d.className = "lb " + L.cls + (L.left ? " left" : ""); } });
+  labelEls.forEach((d, j) => { const L = labelSet[j]; d.style.opacity = L ? 1 : 0; if (L) { d.innerHTML = esc(L.text) + (L.en ? `<small>${esc(L.en)}</small>` : ""); d.className = "lb " + L.cls + (L.left ? " left" : ""); } });
+  if (streamSets[s]) streams.userData.curves = streamSets[s];
   if (!reduce) burst = 1;
 }
 
@@ -470,7 +592,7 @@ function frame() {
   geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = geo.attributes.size.needsUpdate = true;
 
   const s0 = shapeNow === 0;
-  const want = { awn: s0 ? 1 : 0, scan: s0 ? 1 : 0, orbit: s0 || shapeNow === 5 ? 1 : 0, field: [0, 1, 4].includes(shapeNow) ? 1 : 0.4, drone: [0, 1, 8].includes(shapeNow) ? 1 : 0, stream: shapeNow === 4 ? 1 : 0 };
+  const want = { awn: s0 ? 1 : 0, scan: s0 ? 1 : 0, orbit: s0 || shapeNow === 5 || shapeNow === 12 ? 1 : 0, field: [0, 1, 4, 9, 13].includes(shapeNow) ? 1 : 0.35, drone: [0, 8, 9].includes(shapeNow) ? 1 : 0, stream: streamSets[shapeNow] ? 1 : 0 };
   for (const key in fade) fade[key] += (want[key] - fade[key]) * kf;
   awns.material.opacity = 0.32 * fade.awn; awns.visible = fade.awn > 0.02;
   const sy = -3.0 + ((t * 0.3) % 1) * 6.2; scanRing.position.y = sy; scanRing.material.opacity = 0.7 * fade.scan; scanRing.visible = fade.scan > 0.02;
@@ -481,28 +603,31 @@ function frame() {
   field.material.uniforms.uTime.value = t; field.material.uniforms.uFade.value = fade.field;
   flies.material.uniforms.uTime.value = t; sky.material.uniforms.uTime.value = t;
 
-  // 无人机航线：麦田上空来回巡航
-  drone.visible = fade.drone > 0.02;
+  // 无人机航线：麦田上空来回巡航（割草机式航线）
+  drone.visible = fade.drone > 0.02; scanLine.visible = scanTrail.visible = drone.visible;
   if (drone.visible) {
-    const dt = t * 0.09, lane = Math.floor(dt) % 4, u = dt % 1, dir = lane % 2 ? -1 : 1;
+    const dtt = t * 0.09, lane = Math.floor(dtt) % 4, u = dtt % 1, dir = lane % 2 ? -1 : 1;
     const x = (u - 0.5) * 9 * dir + 2.8, z = -5.5 + lane * 1.1;
-    drone.position.set(x, 1.6 + Math.sin(t * 1.7) * 0.06, z);
-    drone.rotation.set(0, dir > 0 ? 0 : Math.PI, Math.sin(t * 1.3) * 0.05 - dir * 0.08);
-    drone.children.forEach((c) => { if (c.material) { if (c.material.uniforms) c.material.uniforms.uFade.value = fade.drone; else if (c.material.transparent) c.material.opacity = (c.geometry.type === "RingGeometry" && c.position.y < -1 ? 0.5 : 0.8) * fade.drone; } });
-    drone.scale.setScalar(0.9 * Math.max(0.001, fade.drone));
+    drone.position.set(x, 1.4 + Math.sin(t * 1.7) * 0.05, z);
+    drone.rotation.set(0, dir > 0 ? Math.PI / 2 : -Math.PI / 2, 0); drone.rotateX(0.12);
+    const ud = drone.userData; ud.rotors.forEach((b, j) => { b.rotation.y = t * 38 * (j % 2 ? 1 : -1); });
+    ud.navG.material.opacity = ud.navR.material.opacity = fade.drone; ud.strobe.material.opacity = (Math.sin(t * 9) > 0.92 ? 1 : 0.1) * fade.drone;
+    drone.scale.setScalar(1.25 * Math.max(0.001, fade.drone));
+    scanLine.position.set(x, GROUND + 0.03, z); scanLine.rotation.z = Math.PI / 2; scanLine.material.opacity = (0.45 + 0.15 * Math.sin(t * 6)) * fade.drone;
+    scanTrail.position.set(x - dir * 1.6, GROUND + 0.02, z); scanTrail.rotation.z = dir > 0 ? Math.PI / 2 : -Math.PI / 2; scanTrail.material.uniforms.uFade.value = fade.drone;
   }
 
   // 数据流
   streams.material.opacity = 0.9 * fade.stream; streams.visible = fade.stream > 0.02;
   if (streams.visible) {
     const arr = streams.geometry.attributes.position.array, { seed, curves } = streams.userData;
-    for (let q = 0; q < seed.length; q++) { const c = curves[q % 7], u = (seed[q] + t * 0.22) % 1, p = c.getPoint(u); arr[q * 3] = p.x; arr[q * 3 + 1] = p.y; arr[q * 3 + 2] = p.z; }
+    for (let q = 0; q < seed.length; q++) { const c = curves[q % curves.length], u = (seed[q] + t * 0.22) % 1, p = c.getPoint(u); arr[q * 3] = p.x; arr[q * 3 + 1] = p.y; arr[q * 3 + 2] = p.z; }
     streams.geometry.attributes.position.needsUpdate = true;
   }
 
   hero.rotation.z = s0 && !reduce ? Math.sin(t * 0.9) * 0.025 : hero.rotation.z * 0.95;
   burst *= 0.96;
-  const flat = [1, 2, 3, 7].includes(shapeNow);
+  const flat = [1, 2, 3, 6, 7, 8, 9, 10, 11, 13].includes(shapeNow);
   if (flat) { const face = Math.round(try_ / 6.2832) * 6.2832 + (reduce ? 0 : Math.sin(t * 0.35) * 0.22); if (performance.now() - lastDrag > 2500) try_ += (face - try_) * 0.02; }
   else if (!reduce) try_ += 0.0011 + burst * 0.01;
   rx += (trx - rx) * 0.1; ry += (try_ - ry) * 0.1;
@@ -515,7 +640,7 @@ function frame() {
     const w = innerWidth, h = innerHeight; hero.updateMatrixWorld();
     labelSet.forEach((L, j) => {
       v.copy(L.pos).applyMatrix4(hero.matrixWorld).project(camera);
-      const d = labelEls[j]; d.style.transform = `translate(${((v.x + 1) / 2 * w).toFixed(1)}px,${((1 - v.y) / 2 * h).toFixed(1)}px) translate(${L.left ? "0" : "-50%"},-100%)`;
+      const d = labelEls[j]; d.style.transform = `translate(${((v.x + 1) / 2 * w).toFixed(1)}px,${((1 - v.y) / 2 * h).toFixed(1)}px) translate(${L.left ? "0" : "-50%"},${L.under ? "0" : "-100%"})`;
       d.style.zIndex = String(Math.round((1 - v.z) * 1000));
     });
   }
@@ -530,8 +655,12 @@ if (!isRemote) {
     if (e.key === "q" || e.key === "Q") { $("qr").hidden ? showQR() : hideQR(); }
     if (e.key === "f" || e.key === "F") { document.documentElement.requestFullscreen?.().catch(() => {}); }
     if (e.key === "Home") go(0);
+    if ((e.key === "p" || e.key === "P") && STEPS[step].review) setReview(!revOpen);
+    if (e.key === "Escape" && revOpen) setReview(false);
   });
   bindDrag($("gl"));
+  $("revBtn").onclick = () => setReview(true);
+  $("revClose").onclick = () => setReview(false);
   try { initGL(); } catch (err) { document.body.classList.add("nogl"); console.error(err); }
   const start = Number(qs.get("s")); go(Number.isInteger(start) ? start : 0, true); if (step === 0) showQR(); connect();
 }
