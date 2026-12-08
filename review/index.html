@@ -429,7 +429,7 @@ const RULES=[
  ["R8","专名","机构名、政策文件名、项目和工程名都收为“专名”","<u>✓</u>“国家发改委”“中央一号文件”；“无锡市”单独出现不收"]];
 const RT=Object.fromEntries(RULES.map(r=>[r[0],r[1]+"："+r[2]]));
 const SRCN={chatgpt:"ChatGPT",claude:"Claude",gemini:"Gemini",deepseek:"DeepSeek",doubao:"豆包",python:"Python","语帆":"语帆"};
-const PEOPLE=[{k:"a",role:"主审",name:D.names.a},{k:"b",role:"抽审",name:D.names.b},{k:"f",role:"审定",name:"审定人"}];
+const PEOPLE=[{k:"a",role:"主审",name:D.names.a},{k:"b",role:"抽审",name:D.names.b},{k:"f",role:"审定",name:"陆灏羽"}];
 const PP=Object.fromEntries(PEOPLE.map(p=>[p.k,p]));
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
