@@ -463,14 +463,14 @@ const v = new THREE.Vector3(), clock = new THREE.Clock();
 const fade = { awn: 1, scan: 1, orbit: 1, field: 1, drone: 1, stream: 0 };
 let burst = 0;
 function frame() {
-  const t = clock.getElapsedTime(), k = reduce ? 1 : 0.05;
+  const dt = Math.min(0.1, clock.getDelta()), t = clock.elapsedTime, k = reduce ? 1 : 1 - Math.exp(-dt * 3.2), kf = 1 - Math.exp(-dt * 3);
   for (let j = 0; j < cur.length; j++) { cur[j] += (tgt[j] - cur[j]) * k; ccur[j] += (ctgt[j] - ccur[j]) * k; }
   for (let j = 0; j < scur.length; j++) scur[j] += (stgt[j] - scur[j]) * k;
   geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = geo.attributes.size.needsUpdate = true;
 
   const s0 = shapeNow === 0;
   const want = { awn: s0 ? 1 : 0, scan: s0 ? 1 : 0, orbit: s0 || shapeNow === 5 ? 1 : 0, field: [0, 1, 4].includes(shapeNow) ? 1 : 0.4, drone: [0, 1, 8].includes(shapeNow) ? 1 : 0, stream: shapeNow === 4 ? 1 : 0 };
-  for (const key in fade) fade[key] += (want[key] - fade[key]) * 0.05;
+  for (const key in fade) fade[key] += (want[key] - fade[key]) * kf;
   awns.material.opacity = 0.32 * fade.awn; awns.visible = fade.awn > 0.02;
   const sy = -3.0 + ((t * 0.3) % 1) * 6.2; scanRing.position.y = sy; scanRing.material.opacity = 0.7 * fade.scan; scanRing.visible = fade.scan > 0.02;
   scanRing.scale.setScalar(0.35 + 0.65 * Math.max(0, 1 - Math.abs(sy - 1.5) / 3));
@@ -532,5 +532,5 @@ if (!isRemote) {
   });
   bindDrag($("gl"));
   try { initGL(); } catch (err) { document.body.classList.add("nogl"); console.error(err); }
-  const start = Number(qs.get("s")); go(Number.isInteger(start) ? start : 0, true); showQR(); connect();
+  const start = Number(qs.get("s")); go(Number.isInteger(start) ? start : 0, true); if (step === 0) showQR(); connect();
 }
