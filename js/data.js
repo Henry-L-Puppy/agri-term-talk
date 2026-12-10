@@ -14,7 +14,7 @@ export const DATA = {
     { name: "待讨论", n: 44, c: "wheat" },
     { name: "被长术语包含", n: 24, c: "teal" },
     { name: "切分错误", n: 37, c: "amber", bad: true },
-    { name: "普通词", n: 60, c: "dim", bad: true },
+    { name: "普通词", n: 60, c: "plain", bad: true },
   ],
   // 宽松 F1，全量标准答案 250 条；AI 平台为 3 次运行均值（评估结果.xlsx “来源汇总”）
   f1Loose: [

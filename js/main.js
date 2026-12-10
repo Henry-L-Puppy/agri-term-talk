@@ -142,10 +142,11 @@ let ears, water, greenhouse;
 let geo, cur, ccur, scur, tgt, ctgt, stgt, labelSet = [], labelEls = [], shapeNow = "wheat", landNow = "wheat", orbitWant = 1, orbitBi = false;
 let orbitEls = [];
 const N = 3200;
-// 青绿水面：深青绿打底，薄荷绿为主光，浅黄绿作高光，浅天蓝区分工具/警示
+// 配色只用 #0A594E #46AA8F #70D75C #D0ED35 #FFB003、黑、白及过渡色
 const C = {
-  lime: [0.64, 0.95, 0.78], teal: [0.26, 0.78, 0.7], gold: [0.55, 0.86, 0.62], wheat: [0.92, 0.97, 0.7],
-  amber: [0.58, 0.8, 1.0], dim: [0.06, 0.17, 0.15], leaf: [0.1, 0.34, 0.28], ink: [0.94, 0.98, 0.95], deep: [0.1, 0.33, 0.3],
+  lime: [0.44, 0.84, 0.36], teal: [0.27, 0.67, 0.56], gold: [0.35, 0.76, 0.46], wheat: [0.82, 0.93, 0.21],
+  amber: [1.0, 0.69, 0.01], dim: [0.02, 0.16, 0.14], leaf: [0.04, 0.35, 0.31], ink: [0.95, 0.98, 0.94], deep: [0.035, 0.31, 0.27],
+  plain: [0.72, 0.88, 0.84],
 };
 const rnd = (a, b) => a + Math.random() * (b - a);
 const mix = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t);
@@ -236,7 +237,7 @@ function buildDonut() {
       const a = a0 + (k + 0.5) / seg.n * span, push = seg.bad ? rnd(0.15, 0.6) : 0;
       for (let q = 0; q < 6 && i < N; q++, i++) {
         const R = 1.8 + rnd(-0.2, 0.2) + push;
-        put(P, K, Z, i, V(Math.cos(a) * R, Math.sin(a) * R * 0.98 + 0.2, rnd(-0.18, 0.18) - (seg.bad ? push * 0.6 : 0)), seg.bad ? mul(col, 0.85) : col, seg.bad ? 0.75 : 1.05);
+        put(P, K, Z, i, V(Math.cos(a) * R, Math.sin(a) * R * 0.98 + 0.2, rnd(-0.18, 0.18) - (seg.bad ? push * 0.6 : 0)), col, seg.bad ? 0.95 : 1.05);
       }
     }
     const am = a0 + span / 2;
@@ -291,8 +292,8 @@ function buildQuad() {
     for (let k = 0; k < cell.n * 2; k++, i++) put(P, K, Z, i, V(cx + rnd(-0.9, 0.9) * Math.random(), cy + rnd(-0.75, 0.75) * Math.random(), rnd(-0.3, 0.3)), mul(cell.c, rnd(0.55, 1.0)), rnd(0.7, 1.1));
     labels.push({ html: `${esc(cell.name)}<small>${esc(cell.en)}<br>${esc(cell.ex)}</small>`, pos: V(cx, cy + (cell.y > 0 ? 0.5 : -0.35), 0.35), cls: cell.cls, under: cell.y < 0 });
   });
-  // 两条亮色坐标轴：横轴天青、纵轴薄荷，带箭头
-  const ax = [0.5, 0.8, 1.0], ay = C.wheat, ox = 0.15, oy = 0.1;
+  // 两条亮色坐标轴：横轴青绿、纵轴黄绿，带箭头
+  const ax = [0.49, 0.77, 0.69], ay = C.wheat, ox = 0.15, oy = 0.1;
   for (let k = 0; k < 520; k++, i++) { const t = -2.45 + k / 519 * 4.95; put(P, K, Z, i, V(t + ox, oy + rnd(-0.015, 0.015), 0), ax, 1.05); }
   for (let k = 0; k < 440; k++, i++) { const t = -2.05 + k / 439 * 4.25; put(P, K, Z, i, V(ox + rnd(-0.015, 0.015), t + oy, 0), ay, 1.05); }
   for (let k = 0; k < 60; k++, i++) { const u = k / 59, s = (k % 2 ? 1 : -1) * u * 0.16; put(P, K, Z, i, V(2.5 + ox - u * 0.24, oy + s, 0), ax, 1.2); }
@@ -547,7 +548,7 @@ function buildWater() {
   return new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uTime: { value: 0 }, uFade: { value: 0 }, uPR: { value: 1 } },
     vertexShader: `attribute float s; uniform float uTime; uniform float uPR; varying float vA; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); gl_PointSize = uPR*(1.0+2.0*s)*20.0/max(0.5,-mv.z); vA = pow(0.5+0.5*sin(uTime*(0.8+s*1.5)+s*40.0),3.0)*exp(-(-mv.z)*0.05); gl_Position = projectionMatrix*mv; }`,
-    fragmentShader: `uniform float uFade; varying float vA; void main(){ float d = length(gl_PointCoord-0.5); if(d>0.5) discard; float a = smoothstep(0.5,0.0,d)*vA*uFade; gl_FragColor = vec4(vec3(0.75,0.95,0.7)*a*0.7, a); }` }));
+    fragmentShader: `uniform float uFade; varying float vA; void main(){ float d = length(gl_PointCoord-0.5); if(d>0.5) discard; float a = smoothstep(0.5,0.0,d)*vA*uFade; gl_FragColor = vec4(vec3(0.63,0.89,0.29)*a*0.7, a); }` }));
 }
 function buildGreenhouse() {
   const lp = [], lc = [], pp = [];
@@ -606,8 +607,8 @@ function buildEars() {
 function initGL() {
   renderer = new THREE.WebGLRenderer({ canvas: $("gl"), antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: isThumb });
   renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
-  renderer.setClearColor(0x072a25, 1);
-  scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x072a25, 0.04);
+  renderer.setClearColor(0x02120f, 1);
+  scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x02120f, 0.04);
   camera = new THREE.PerspectiveCamera(42, 1, 0.1, 140); camera.position.set(0, 0.6, 9.6); camera.lookAt(0, 0.1, 0);
 
   sky = new THREE.Mesh(new THREE.PlaneGeometry(240, 110), new THREE.ShaderMaterial({ depthWrite: false, fog: false, uniforms: { uTime: { value: 0 } },
@@ -616,9 +617,9 @@ function initGL() {
       float n = sin(q.x*1.3 + sin(q.y*2.1 + t)*1.6 + t) * sin(q.y*2.7 + sin(q.x*0.9 - t*0.8)*1.4 - t*0.7);
       float n2 = sin(q.x*2.9 - q.y*1.7 + t*1.3 + sin(q.y*3.3)*0.8) * sin(q.y*4.1 + q.x*0.6 - t);
       float dap = smoothstep(0.35, 0.95, n*0.6 + n2*0.5);
-      vec3 base = mix(vec3(0.03,0.1,0.095), vec3(0.055,0.18,0.165), smoothstep(0.15,0.75,h));
-      base += vec3(0.05,0.17,0.14)*exp(-pow(length(vec2((vU.x-0.66)*2.0,(h-0.5)*2.6)),2.0))*0.5;
-      vec3 c = base + mix(vec3(0.12,0.3,0.22), vec3(0.3,0.38,0.2), smoothstep(0.6,1.0,dap))*dap*0.1;
+      vec3 base = mix(vec3(0.0,0.004,0.0035), vec3(0.0008,0.011,0.009), smoothstep(0.15,0.75,h));
+      base += vec3(0.002,0.03,0.025)*exp(-pow(length(vec2((vU.x-0.66)*2.0,(h-0.5)*2.6)),2.0))*0.5;
+      vec3 c = base + mix(vec3(0.03,0.25,0.21), vec3(0.2,0.38,0.16), smoothstep(0.6,1.0,dap))*dap*0.035;
       gl_FragColor = vec4(c,1.0); }` }));
   sky.position.set(0, 4, -42); scene.add(sky);
 
@@ -665,27 +666,27 @@ function initGL() {
   flies = new THREE.Points(flg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uTime: { value: 0 }, uPR: { value: renderer.getPixelRatio() }, uBoost: { value: 1 } },
     vertexShader: `attribute float sp; uniform float uTime; uniform float uPR; uniform float uBoost; varying float vA; varying float vS; void main(){ vec3 p = position; p.y = mod(position.y + uTime*sp, 9.0) - 3.2; p.x += sin(uTime*sp*2.0 + position.z)*0.3; vec4 mv = modelViewMatrix*vec4(p,1.0); gl_PointSize = uPR*(1.5+sp*4.0)*24.0*(0.6+0.4*uBoost)/max(0.5,-mv.z); vS = sp; vA = (0.4+0.6*sin(uTime*3.0*sp + position.x*5.0)) * smoothstep(-3.2,-2.0,p.y) * smoothstep(5.8,3.0,p.y) * min(1.0, 0.5+0.5*uBoost); gl_Position = projectionMatrix*mv; }`,
-    fragmentShader: `varying float vA; varying float vS; void main(){ float d = length(gl_PointCoord-0.5); if(d>0.5) discard; float a = smoothstep(0.5,0.0,d)*vA; vec3 c = mix(vec3(0.55,1.0,0.8), vec3(0.95,1.0,0.62), step(0.36,vS)); gl_FragColor = vec4(c*a, a); }` }));
+    fragmentShader: `varying float vA; varying float vS; void main(){ float d = length(gl_PointCoord-0.5); if(d>0.5) discard; float a = smoothstep(0.5,0.0,d)*vA; vec3 c = mix(vec3(0.44,0.84,0.36), vec3(0.82,0.93,0.21), step(0.36,vS)); gl_FragColor = vec4(c*a, a); }` }));
   world.add(flies);
 
   // 无人机
   drone = new THREE.Group();
   const dk = (c) => new THREE.MeshBasicMaterial({ color: c });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.07, 0.42), dk(0x1b302c)); drone.add(body);
-  const shell = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.3), dk(0x34514a)); shell.position.y = 0.05; drone.add(shell);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.07, 0.42), dk(0x052c27)); drone.add(body);
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.3), dk(0x094c42)); shell.position.y = 0.05; drone.add(shell);
   const rotors = [];
   [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([a, b]) => {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.025, 0.035), dk(0x25403a)); arm.position.set(a * 0.17, 0.01, b * 0.17); arm.rotation.y = -Math.atan2(b, a); drone.add(arm);
-    const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.05, 12), dk(0x3c5a52)); motor.position.set(a * 0.34, 0.035, b * 0.34); drone.add(motor);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.2, 32), new THREE.MeshBasicMaterial({ color: 0xa8cfc0, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }));
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.025, 0.035), dk(0x073e37)); arm.position.set(a * 0.17, 0.01, b * 0.17); arm.rotation.y = -Math.atan2(b, a); drone.add(arm);
+    const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.05, 12), dk(0x0a594e)); motor.position.set(a * 0.34, 0.035, b * 0.34); drone.add(motor);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.2, 32), new THREE.MeshBasicMaterial({ color: 0xacd8cc, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }));
     disc.rotation.x = -Math.PI / 2; disc.position.set(a * 0.34, 0.065, b * 0.34); drone.add(disc);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.006, 0.025), dk(0x58776e)); blade.position.set(a * 0.34, 0.066, b * 0.34); drone.add(blade); rotors.push(blade);
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.12, 0.012), dk(0x25403a)); leg.position.set(a * 0.11, -0.08, b * 0.15); drone.add(leg);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.006, 0.025), dk(0x47837a)); blade.position.set(a * 0.34, 0.066, b * 0.34); drone.add(blade); rotors.push(blade);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.12, 0.012), dk(0x073e37)); leg.position.set(a * 0.11, -0.08, b * 0.15); drone.add(leg);
   });
-  const cam = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), dk(0x0e1d1a)); cam.position.set(0, -0.07, 0.16); drone.add(cam);
+  const cam = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), dk(0x031b17)); cam.position.set(0, -0.07, 0.16); drone.add(cam);
   const lensDot = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), dk(0x46aa8f)); lensDot.position.set(0, -0.08, 0.2); drone.add(lensDot);
-  const navG = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), new THREE.MeshBasicMaterial({ color: 0x6dff9a, transparent: true })); navG.position.set(0.34, 0.0, 0.34);
-  const navR = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff5a4a, transparent: true })); navR.position.set(-0.34, 0.0, 0.34);
+  const navG = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), new THREE.MeshBasicMaterial({ color: 0x70d75c, transparent: true })); navG.position.set(0.34, 0.0, 0.34);
+  const navR = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffb003, transparent: true })); navR.position.set(-0.34, 0.0, 0.34);
   const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true })); strobe.position.set(0, -0.04, -0.2);
   drone.add(navG, navR, strobe);
   drone.userData = { rotors, navG, navR, strobe };
@@ -694,7 +695,7 @@ function initGL() {
   scanLine.rotation.x = -Math.PI / 2; world.add(scanLine);
   scanTrail = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uFade: { value: 1 } },
     vertexShader: `varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-    fragmentShader: `uniform float uFade; varying vec2 vU; void main(){ float a = pow(vU.y,3.0)*0.018*smoothstep(0.0,0.15,vU.x)*smoothstep(1.0,0.85,vU.x); gl_FragColor = vec4(vec3(0.6,0.95,0.75)*a*uFade, 1.0); }` }));
+    fragmentShader: `uniform float uFade; varying vec2 vU; void main(){ float a = pow(vU.y,3.0)*0.018*smoothstep(0.0,0.15,vU.x)*smoothstep(1.0,0.85,vU.x); gl_FragColor = vec4(vec3(0.44,0.84,0.36)*a*uFade, 1.0); }` }));
   scanTrail.rotation.x = -Math.PI / 2; world.add(scanTrail);
 
   // 数据流
