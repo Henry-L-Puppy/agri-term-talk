@@ -566,7 +566,7 @@ function buildGreenhouse() {
     vertexShader: `attribute vec3 color; varying vec3 vC; varying float vD; void main(){ vC = color; vec4 mv = modelViewMatrix*vec4(position,1.0); vD = -mv.z; gl_Position = projectionMatrix*mv; }`,
     fragmentShader: `uniform float uFade; varying vec3 vC; varying float vD; void main(){ float f = exp(-vD*0.05)*smoothstep(4.0,9.0,vD); gl_FragColor = vec4(vC*0.55*f*uFade, 1.0); }` });
   const pg = new THREE.BufferGeometry(); pg.setAttribute("position", new THREE.Float32BufferAttribute(pp, 3));
-  const pm = new THREE.PointsMaterial({ size: 0.07, color: 0xa8eac0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const pm = new THREE.PointsMaterial({ size: 0.07, color: 0x70d75c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
   g.add(new THREE.LineSegments(lg, lm), new THREE.Points(pg, pm)); g.userData = { lm, pm };
   return g;
 }
@@ -606,8 +606,8 @@ function buildEars() {
 function initGL() {
   renderer = new THREE.WebGLRenderer({ canvas: $("gl"), antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: isThumb });
   renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
-  renderer.setClearColor(0x0b2624, 1);
-  scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x0b2624, 0.04);
+  renderer.setClearColor(0x072a25, 1);
+  scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x072a25, 0.04);
   camera = new THREE.PerspectiveCamera(42, 1, 0.1, 140); camera.position.set(0, 0.6, 9.6); camera.lookAt(0, 0.1, 0);
 
   sky = new THREE.Mesh(new THREE.PlaneGeometry(240, 110), new THREE.ShaderMaterial({ depthWrite: false, fog: false, uniforms: { uTime: { value: 0 } },
@@ -636,22 +636,22 @@ function initGL() {
     uniforms: { uPR: { value: renderer.getPixelRatio() }, uScan: { value: 0 }, uScanOn: { value: 1 }, uTime: { value: 0 } } });
   hero.add(new THREE.Points(geo, pm));
 
-  awns = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(awnSeg), new THREE.LineBasicMaterial({ color: 0xb8f2c8, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
+  awns = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(awnSeg), new THREE.LineBasicMaterial({ color: 0x70d75c, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
   hero.add(awns);
 
-  scanRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 0.985, 96), new THREE.MeshBasicMaterial({ color: 0xb8f2c8, transparent: true, opacity: 0.7, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+  scanRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 0.985, 96), new THREE.MeshBasicMaterial({ color: 0x70d75c, transparent: true, opacity: 0.7, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
   scanRing.rotation.x = -Math.PI / 2; hero.add(scanRing);
 
   orbit = new THREE.Group(); orbit.position.y = 0.6; orbit.rotation.set(1.15, 0, 0.35); world.add(orbit);
   const oc = new THREE.EllipseCurve(0, 0, 3.4, 3.0, 0, 6.283).getPoints(160).map((p) => V(p.x, p.y, 0));
-  const o1 = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(oc), new THREE.LineDashedMaterial({ color: 0xb8f2c8, transparent: true, opacity: 0.35, dashSize: 0.12, gapSize: 0.08 }));
+  const o1 = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(oc), new THREE.LineDashedMaterial({ color: 0x70d75c, transparent: true, opacity: 0.35, dashSize: 0.12, gapSize: 0.08 }));
   o1.computeLineDistances(); orbit.add(o1);
   const oc2 = new THREE.EllipseCurve(0, 0, 4.3, 3.8, 0, 6.283).getPoints(160).map((p) => V(p.x, p.y, 0));
-  const o2 = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(oc2), new THREE.LineBasicMaterial({ color: 0x3ec1b0, transparent: true, opacity: 0.16 }));
+  const o2 = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(oc2), new THREE.LineBasicMaterial({ color: 0x46aa8f, transparent: true, opacity: 0.16 }));
   o2.rotation.z = 0.8; orbit.add(o2);
-  sat = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshBasicMaterial({ color: 0xf0f9c8 })); orbit.add(sat);
+  sat = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshBasicMaterial({ color: 0xd0ed35 })); orbit.add(sat);
 
-  grid = new THREE.GridHelper(80, 80, 0x3ec1b0, 0x1a4a44); grid.position.y = GROUND; grid.material.transparent = true; grid.material.opacity = 0.16; world.add(grid);
+  grid = new THREE.GridHelper(80, 80, 0x46aa8f, 0x0a594e); grid.position.y = GROUND; grid.material.transparent = true; grid.material.opacity = 0.16; world.add(grid);
 
   // 丝绸般的光带：每一部分换一组颜色和波形（开场 / 问题一 / 问题二 / 问题三）
   ears = buildEars(); ears.material.uniforms.uPR.value = renderer.getPixelRatio(); world.add(ears);
@@ -683,14 +683,14 @@ function initGL() {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.12, 0.012), dk(0x25403a)); leg.position.set(a * 0.11, -0.08, b * 0.15); drone.add(leg);
   });
   const cam = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), dk(0x0e1d1a)); cam.position.set(0, -0.07, 0.16); drone.add(cam);
-  const lensDot = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), dk(0x3ec1b0)); lensDot.position.set(0, -0.08, 0.2); drone.add(lensDot);
+  const lensDot = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), dk(0x46aa8f)); lensDot.position.set(0, -0.08, 0.2); drone.add(lensDot);
   const navG = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), new THREE.MeshBasicMaterial({ color: 0x6dff9a, transparent: true })); navG.position.set(0.34, 0.0, 0.34);
   const navR = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff5a4a, transparent: true })); navR.position.set(-0.34, 0.0, 0.34);
   const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true })); strobe.position.set(0, -0.04, -0.2);
   drone.add(navG, navR, strobe);
   drone.userData = { rotors, navG, navR, strobe };
   drone.scale.setScalar(1.25); world.add(drone);
-  scanLine = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.035), new THREE.MeshBasicMaterial({ color: 0xb8f2c8, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  scanLine = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.035), new THREE.MeshBasicMaterial({ color: 0x70d75c, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   scanLine.rotation.x = -Math.PI / 2; world.add(scanLine);
   scanTrail = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uFade: { value: 1 } },
     vertexShader: `varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
@@ -701,7 +701,7 @@ function initGL() {
   const SN = 7 * 90, spos = new Float32Array(SN * 3), sseed = new Float32Array(SN);
   for (let k = 0; k < SN; k++) sseed[k] = Math.random();
   const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.BufferAttribute(spos, 3));
-  streams = new THREE.Points(sg, new THREE.PointsMaterial({ size: 0.07, color: 0xe0f5b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  streams = new THREE.Points(sg, new THREE.PointsMaterial({ size: 0.07, color: 0xd0ed35, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
   streamSets = {
     converge: srcPos.map((p) => new THREE.QuadraticBezierCurve3(p, V(p.x * 0.3, p.y + 0.6, p.z * 0.3), poolC.clone())),
     sop: [new THREE.CatmullRomCurve3(sopPos.map((p) => p.clone()))],
@@ -753,7 +753,7 @@ function sprite(rgb) {
 function sizeFx() {
   fx = $("shotfx"); if (!fx) return; fxc = fx.getContext("2d");
   fxW = innerWidth; fxH = innerHeight; fx.width = Math.max(1, fxW); fx.height = Math.max(1, fxH); // 1 倍分辨率就够，省性能
-  if (!glowA) { glowA = sprite("225,250,160"); glowB = sprite("150,245,200"); }
+  if (!glowA) { glowA = sprite("208,237,53"); glowB = sprite("112,215,92"); }
   if (!fxFlies.length) fxFlies = Array.from({ length: 42 }, () => ({ u: Math.random(), sp: rnd(0.012, 0.035) * (Math.random() < 0.5 ? -1 : 1), off: rnd(-1, 1), ph: rnd(0, 6.28), s: rnd(2.2, 4.2), bl: rnd(1.5, 3.5) }));
 }
 // 稻穗：从截图左右两侧下方长出，穗头向外弯垂，不压住截图内容
@@ -764,18 +764,18 @@ function drawRice(t, cx0, cy0, cw, ch, alpha) {
     const edge = sd < 0 ? cx0 - 18 : cx0 + cw + 18, x0 = edge + sd * k * 20, H = ch * hk * 1.05;
     const sway = Math.sin(t * 0.8 + j * 1.3) * 0.035, a = -Math.PI / 2 + sd * (lean + sway);
     const tx = x0 + Math.cos(a) * H, ty = B + Math.sin(a) * H;
-    g.strokeStyle = `rgba(110,190,150,${0.5 * alpha})`; g.lineWidth = 2;
+    g.strokeStyle = `rgba(112,215,92,${0.5 * alpha})`; g.lineWidth = 2;
     g.beginPath(); g.moveTo(x0, B); g.quadraticCurveTo(x0 + sd * H * 0.03, B - H * 0.55, tx, ty); g.stroke();
-    g.strokeStyle = `rgba(70,180,150,${0.4 * alpha})`; g.lineWidth = 1.6;
+    g.strokeStyle = `rgba(70,170,143,${0.4 * alpha})`; g.lineWidth = 1.6;
     g.beginPath(); g.moveTo(x0 + sd * 2, B - H * 0.25); g.quadraticCurveTo(x0 + sd * H * 0.28, B - H * 0.5, x0 + sd * H * 0.42, B - H * 0.38); g.stroke();
     const L = H * 0.42, P = (u) => [tx + sd * L * (0.62 * u), ty - L * 0.16 * u + L * 0.82 * u * u];
-    g.strokeStyle = `rgba(215,245,150,${0.55 * alpha})`; g.lineWidth = 1.3; g.beginPath(); g.moveTo(tx, ty);
+    g.strokeStyle = `rgba(208,237,53,${0.55 * alpha})`; g.lineWidth = 1.3; g.beginPath(); g.moveTo(tx, ty);
     for (let q = 1; q <= 14; q++) { const [x, y] = P(q / 14); g.lineTo(x, y); } g.stroke();
     for (let q = 1; q <= 16; q++) {
       const u = q / 16, [x, y] = P(u), side = q % 2 ? 1 : -1, glow = 0.5 + 0.5 * Math.sin(t * 1.6 + j + q * 0.6);
       const gx = x + side * 4.5, gy = y + 5;
       g.globalAlpha = (0.25 + 0.35 * glow) * alpha; g.drawImage(glowA, gx - 9, gy - 9, 18, 18);
-      g.globalAlpha = 1; g.fillStyle = `rgba(230,250,170,${(0.45 + 0.3 * glow) * alpha})`;
+      g.globalAlpha = 1; g.fillStyle = `rgba(208,237,53,${(0.45 + 0.3 * glow) * alpha})`;
       g.save(); g.translate(gx, gy); g.rotate(Math.PI / 2 - sd * 0.5 + side * 0.35); g.beginPath(); g.ellipse(0, 0, 5, 2.2, 0, 0, 6.283); g.fill(); g.restore();
     }
   });
